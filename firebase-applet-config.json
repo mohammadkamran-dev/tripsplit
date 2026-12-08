@@ -1,12 +1,9 @@
 {
-  "projectId": "elemental-glider-58spf",
-  "appId": "1:1072670606632:web:b0cb42ae369189b4f07c1d",
-  "apiKey": "AIzaSyA3xn6m8ATKHMdwEBIiH5HmYbZjQDN_KlY",
-  "authDomain": "elemental-glider-58spf.firebaseapp.com",
-  "firestoreDatabaseId": "ai-studio-cf3b0f4b-f6fe-4306-b014-0dfebf4e3625",
-  "storageBucket": "elemental-glider-58spf.firebasestorage.app",
-  "messagingSenderId": "1072670606632",
-  "measurementId": "",
-  "oAuthClientId": "1072670606632-2qqp7k0j08sr4hss9f969i55m98fe87r.apps.googleusercontent.com",
-  "recaptchaSiteKey": ""
+  "apiKey": "YOUR_API_KEY",
+  "authDomain": "YOUR_PROJECT.firebaseapp.com",
+  "projectId": "YOUR_PROJECT_ID",
+  "storageBucket": "YOUR_PROJECT.firebasestorage.app",
+  "messagingSenderId": "YOUR_SENDER_ID",
+  "appId": "YOUR_APP_ID",
+  "firestoreDatabaseId": "YOUR_DATABASE_ID"
 }
