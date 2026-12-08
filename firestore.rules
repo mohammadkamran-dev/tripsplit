@@ -1,0 +1,354 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // Global safety net
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // --- Helper Primitives ---
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isOwner(userId) {
+      return isSignedIn() && request.auth.uid == userId;
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function isValidJoinCode(code) {
+      return code is string && code.size() == 6 && code.matches('^[A-Z0-9]{6}$');
+    }
+
+    function isValidCurrency(c) {
+      return c in ['INR', 'USD', 'EUR', 'GBP', 'JPY', 'AUD', 'SGD', 'THB', 'AED'];
+    }
+
+    function isValidCategory(cat) {
+      return cat in ['stay', 'food', 'transport', 'activities', 'shopping', 'other'];
+    }
+
+    function isValidMode(mode) {
+      return mode in ['car_cab', 'bus', 'train', 'flight', 'bike', 'walking'];
+    }
+
+    function isTripMember(tripId) {
+      return isSignedIn() &&
+        exists(/databases/$(database)/documents/trips/$(tripId)/members/$(request.auth.uid));
+    }
+
+    function getMemberData(tripId) {
+      return get(/databases/$(database)/documents/trips/$(tripId)/members/$(request.auth.uid)).data;
+    }
+
+    function isTripAdmin(tripId) {
+      return isTripMember(tripId) && getMemberData(tripId).role == 'admin';
+    }
+
+    function getTripData(tripId) {
+      return get(/databases/$(database)/documents/trips/$(tripId)).data;
+    }
+
+    function isTripOpen(tripId) {
+      return getTripData(tripId).status == 'open';
+    }
+
+    // --- Validation Blueprints ---
+    function isValidUserProfile(data) {
+      return data.keys().hasAll(['uid', 'displayName', 'isAnonymous', 'createdAt', 'updatedAt']) &&
+        data.keys().hasOnly(['uid', 'displayName', 'email', 'photoURL', 'upiId', 'isAnonymous', 'createdAt', 'updatedAt']) &&
+        isValidId(data.uid) &&
+        data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 80 &&
+        (!('email' in data) || (data.email is string && data.email.size() <= 160)) &&
+        (!('photoURL' in data) || (data.photoURL is string && data.photoURL.size() <= 512)) &&
+        (!('upiId' in data) || (data.upiId is string && data.upiId.size() <= 100)) &&
+        data.isAnonymous is bool &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidUserTripRef(data) {
+      return data.keys().hasAll(['tripId', 'name', 'origin', 'destination', 'startDate', 'endDate', 'currency', 'joinCode', 'status', 'role', 'joinedAt', 'updatedAt']) &&
+        data.keys().hasOnly(['tripId', 'name', 'origin', 'destination', 'startDate', 'endDate', 'currency', 'joinCode', 'status', 'role', 'joinedAt', 'updatedAt']) &&
+        isValidId(data.tripId) &&
+        data.name is string && data.name.size() >= 1 && data.name.size() <= 120 &&
+        data.origin is string && data.origin.size() >= 1 && data.origin.size() <= 120 &&
+        data.destination is string && data.destination.size() >= 1 && data.destination.size() <= 120 &&
+        data.startDate is string && data.startDate.size() == 10 &&
+        data.endDate is string && data.endDate.size() == 10 &&
+        isValidCurrency(data.currency) &&
+        isValidJoinCode(data.joinCode) &&
+        data.status in ['open', 'closed'] &&
+        data.role in ['admin', 'member'] &&
+        data.joinedAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidJoinCodeDoc(data) {
+      return data.keys().hasAll(['code', 'tripId', 'tripName', 'createdBy', 'createdAt']) &&
+        data.keys().hasOnly(['code', 'tripId', 'tripName', 'createdBy', 'createdAt']) &&
+        isValidJoinCode(data.code) &&
+        isValidId(data.tripId) &&
+        data.tripName is string && data.tripName.size() >= 1 && data.tripName.size() <= 120 &&
+        isValidId(data.createdBy) &&
+        data.createdAt is timestamp;
+    }
+
+    function isValidTrip(data) {
+      return data.keys().hasAll(['name', 'origin', 'destination', 'startDate', 'endDate', 'currency', 'joinCode', 'status', 'createdBy', 'createdAt', 'updatedAt']) &&
+        data.keys().hasOnly(['name', 'origin', 'destination', 'startDate', 'endDate', 'currency', 'joinCode', 'status', 'isDemo', 'demoExtrasAdded', 'createdBy', 'createdAt', 'updatedAt']) &&
+        data.name is string && data.name.size() >= 1 && data.name.size() <= 120 &&
+        data.origin is string && data.origin.size() >= 1 && data.origin.size() <= 120 &&
+        data.destination is string && data.destination.size() >= 1 && data.destination.size() <= 120 &&
+        data.startDate is string && data.startDate.size() == 10 &&
+        data.endDate is string && data.endDate.size() == 10 &&
+        isValidCurrency(data.currency) &&
+        isValidJoinCode(data.joinCode) &&
+        data.status in ['open', 'closed'] &&
+        (!('isDemo' in data) || data.isDemo is bool) &&
+        (!('demoExtrasAdded' in data) || data.demoExtrasAdded is bool) &&
+        isValidId(data.createdBy) &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidMember(data) {
+      return data.keys().hasAll(['uid', 'displayName', 'role', 'status', 'joinedAt', 'updatedAt']) &&
+        data.keys().hasOnly(['uid', 'displayName', 'photoURL', 'upiId', 'role', 'status', 'joinedAt', 'leftAt', 'joinedViaCode', 'updatedAt']) &&
+        isValidId(data.uid) &&
+        data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 80 &&
+        (!('photoURL' in data) || data.photoURL == null || (data.photoURL is string && data.photoURL.size() <= 512)) &&
+        (!('upiId' in data) || data.upiId == null || (data.upiId is string && data.upiId.size() <= 100)) &&
+        data.role in ['admin', 'member'] &&
+        data.status in ['active', 'left'] &&
+        data.joinedAt is timestamp &&
+        (!('leftAt' in data) || data.leftAt == null || data.leftAt is timestamp) &&
+        (!('joinedViaCode' in data) || data.joinedViaCode == null || (data.joinedViaCode is string && data.joinedViaCode.size() <= 6)) &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidExpense(data) {
+      return data.keys().hasAll(['title', 'amountMinor', 'category', 'dateTimeMs', 'paidBy', 'splitType', 'shares', 'adminIncluded', 'isFixedCost', 'createdBy', 'createdAt', 'updatedAt']) &&
+        data.keys().hasOnly(['title', 'amountMinor', 'category', 'dateTimeMs', 'paidBy', 'splitType', 'shares', 'adminIncluded', 'isFixedCost', 'createdBy', 'createdAt', 'updatedAt']) &&
+        data.title is string && data.title.size() >= 1 && data.title.size() <= 140 &&
+        data.amountMinor is int && data.amountMinor > 0 && data.amountMinor <= 1000000000 &&
+        isValidCategory(data.category) &&
+        data.dateTimeMs is int && data.dateTimeMs > 0 &&
+        isValidId(data.paidBy) &&
+        data.splitType in ['equal', 'exact'] &&
+        data.shares is map && data.shares.size() >= 1 && data.shares.size() <= 100 &&
+        data.adminIncluded is list && data.adminIncluded.size() <= 50 &&
+        (data.adminIncluded.size() == 0 || data.adminIncluded[0] is string) &&
+        data.isFixedCost is bool &&
+        isValidId(data.createdBy) &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidStop(data) {
+      return data.keys().hasAll(['name', 'order', 'arrivalTime', 'departureTime', 'durationMinutes', 'notes', 'modeToNext', 'createdBy', 'createdAt', 'updatedAt']) &&
+        data.keys().hasOnly(['name', 'order', 'arrivalTime', 'departureTime', 'durationMinutes', 'notes', 'modeToNext', 'lat', 'lng', 'geocodeFailed', 'createdBy', 'createdAt', 'updatedAt']) &&
+        data.name is string && data.name.size() >= 1 && data.name.size() <= 140 &&
+        (data.order is int || data.order is float) && data.order >= 0 &&
+        data.arrivalTime is string && data.arrivalTime.size() <= 32 &&
+        data.departureTime is string && data.departureTime.size() <= 32 &&
+        data.durationMinutes is int && data.durationMinutes >= 0 && data.durationMinutes <= 525600 &&
+        data.notes is string && data.notes.size() <= 600 &&
+        isValidMode(data.modeToNext) &&
+        (!('lat' in data) || data.lat == null || data.lat is float || data.lat is int) &&
+        (!('lng' in data) || data.lng == null || data.lng is float || data.lng is int) &&
+        (!('geocodeFailed' in data) || data.geocodeFailed is bool) &&
+        isValidId(data.createdBy) &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidSettlement(data) {
+      return data.keys().hasAll(['fromUid', 'toUid', 'amountMinor', 'paid', 'updatedBy', 'updatedAt']) &&
+        data.keys().hasOnly(['fromUid', 'toUid', 'amountMinor', 'paid', 'updatedBy', 'updatedAt']) &&
+        isValidId(data.fromUid) &&
+        isValidId(data.toUid) &&
+        data.amountMinor is int && data.amountMinor > 0 &&
+        data.paid is bool &&
+        isValidId(data.updatedBy) &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidActivity(data) {
+      return data.keys().hasAll(['actorUid', 'actorName', 'message', 'createdAt']) &&
+        data.keys().hasOnly(['actorUid', 'actorName', 'message', 'createdAt']) &&
+        isValidId(data.actorUid) &&
+        data.actorName is string && data.actorName.size() >= 1 && data.actorName.size() <= 80 &&
+        data.message is string && data.message.size() >= 1 && data.message.size() <= 240 &&
+        data.createdAt is timestamp;
+    }
+
+    // --- Collection Rules ---
+    match /users/{userId} {
+      allow get: if isValidId(userId) && isOwner(userId);
+      allow list: if false;
+      allow create: if isValidId(userId) && isOwner(userId) && isValidUserProfile(incoming()) &&
+        incoming().uid == userId &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time;
+      allow update: if isValidId(userId) && isOwner(userId) && isValidUserProfile(incoming()) &&
+        incoming().uid == existing().uid &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time;
+      allow delete: if false;
+
+      match /tripRefs/{tripId} {
+        allow get: if isValidId(userId) && isValidId(tripId) && isOwner(userId);
+        allow list: if isValidId(userId) && isOwner(userId);
+        allow create: if isValidId(userId) && isValidId(tripId) && isOwner(userId) &&
+          isValidUserTripRef(incoming()) &&
+          incoming().tripId == tripId &&
+          incoming().updatedAt == request.time;
+        allow update: if isValidId(userId) && isValidId(tripId) && isOwner(userId) &&
+          isValidUserTripRef(incoming()) &&
+          incoming().tripId == existing().tripId &&
+          incoming().updatedAt == request.time;
+        allow delete: if isValidId(userId) && isValidId(tripId) && isOwner(userId);
+      }
+    }
+
+    match /joinCodes/{code} {
+      allow get: if isSignedIn() && isValidJoinCode(code);
+      allow list: if false;
+      allow create: if isSignedIn() && isValidJoinCode(code) &&
+        isValidJoinCodeDoc(incoming()) &&
+        incoming().code == code &&
+        incoming().createdBy == request.auth.uid &&
+        incoming().createdAt == request.time;
+      allow update, delete: if isSignedIn() && isValidJoinCode(code) &&
+        existing().createdBy == request.auth.uid;
+    }
+
+    match /trips/{tripId} {
+      allow get: if isValidId(tripId) && isTripMember(tripId);
+      allow list: if false;
+      allow create: if isSignedIn() && isValidId(tripId) &&
+        isValidTrip(incoming()) &&
+        incoming().createdBy == request.auth.uid &&
+        incoming().status == 'open' &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time;
+      allow update: if isValidId(tripId) && isValidTrip(incoming()) && isTripAdmin(tripId) &&
+        incoming().createdBy == existing().createdBy &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time &&
+        (
+          incoming().diff(existing()).affectedKeys().hasOnly(['name', 'origin', 'destination', 'startDate', 'endDate', 'currency', 'updatedAt']) ||
+          incoming().diff(existing()).affectedKeys().hasOnly(['status', 'updatedAt']) ||
+          incoming().diff(existing()).affectedKeys().hasOnly(['demoExtrasAdded', 'updatedAt'])
+        );
+      allow delete: if isValidId(tripId) && isTripAdmin(tripId);
+
+      match /members/{memberId} {
+        allow get: if isValidId(tripId) && isValidId(memberId) && (isTripMember(tripId) || isOwner(memberId));
+        allow list: if isValidId(tripId) && isTripMember(tripId);
+        allow create: if isValidId(tripId) && isValidId(memberId) &&
+          isValidMember(incoming()) &&
+          incoming().uid == memberId &&
+          incoming().updatedAt == request.time &&
+          (
+            (memberId == request.auth.uid && incoming().role == 'admin' && incoming().status == 'active' &&
+              getAfter(/databases/$(database)/documents/trips/$(tripId)).data.createdBy == request.auth.uid) ||
+            isTripAdmin(tripId) ||
+            (isSignedIn() && memberId == request.auth.uid &&
+              incoming().role == 'member' &&
+              incoming().status == 'active' &&
+              (!('leftAt' in incoming()) || incoming().leftAt == null) &&
+              incoming().joinedAt == request.time &&
+              ('joinedViaCode' in incoming()) &&
+              incoming().joinedViaCode == getTripData(tripId).joinCode)
+          );
+        allow update: if isValidId(tripId) && isValidId(memberId) &&
+          isValidMember(incoming()) &&
+          incoming().uid == existing().uid &&
+          incoming().updatedAt == request.time &&
+          (
+            isTripAdmin(tripId) ||
+            (isOwner(memberId) && incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'photoURL', 'upiId', 'updatedAt']))
+          );
+        allow delete: if isValidId(tripId) && isValidId(memberId) && isTripAdmin(tripId);
+      }
+
+      match /expenses/{expenseId} {
+        allow get: if isValidId(tripId) && isValidId(expenseId) && isTripMember(tripId);
+        allow list: if isValidId(tripId) && isTripMember(tripId);
+        allow create: if isValidId(tripId) && isValidId(expenseId) &&
+          isTripMember(tripId) && isTripOpen(tripId) &&
+          isValidExpense(incoming()) &&
+          incoming().createdBy == request.auth.uid &&
+          incoming().createdAt == request.time &&
+          incoming().updatedAt == request.time &&
+          (incoming().adminIncluded.size() == 0 || isTripAdmin(tripId));
+        allow update: if isValidId(tripId) && isValidId(expenseId) &&
+          isTripMember(tripId) && isTripOpen(tripId) &&
+          isValidExpense(incoming()) &&
+          (existing().createdBy == request.auth.uid || isTripAdmin(tripId)) &&
+          incoming().createdBy == existing().createdBy &&
+          incoming().createdAt == existing().createdAt &&
+          incoming().updatedAt == request.time &&
+          (incoming().adminIncluded == existing().adminIncluded || incoming().adminIncluded.size() == 0 || isTripAdmin(tripId));
+        allow delete: if isValidId(tripId) && isValidId(expenseId) &&
+          isTripMember(tripId) && isTripOpen(tripId) &&
+          (existing().createdBy == request.auth.uid || isTripAdmin(tripId));
+      }
+
+      match /stops/{stopId} {
+        allow get: if isValidId(tripId) && isValidId(stopId) && isTripMember(tripId);
+        allow list: if isValidId(tripId) && isTripMember(tripId);
+        allow create: if isValidId(tripId) && isValidId(stopId) &&
+          isTripMember(tripId) && isTripOpen(tripId) &&
+          isValidStop(incoming()) &&
+          incoming().createdBy == request.auth.uid &&
+          incoming().createdAt == request.time &&
+          incoming().updatedAt == request.time;
+        allow update: if isValidId(tripId) && isValidId(stopId) &&
+          isTripMember(tripId) && isTripOpen(tripId) &&
+          isValidStop(incoming()) &&
+          incoming().createdBy == existing().createdBy &&
+          incoming().createdAt == existing().createdAt &&
+          incoming().updatedAt == request.time;
+        allow delete: if isValidId(tripId) && isValidId(stopId) &&
+          isTripMember(tripId) && isTripOpen(tripId);
+      }
+
+      match /settlements/{settlementId} {
+        allow get: if isValidId(tripId) && isValidId(settlementId) && isTripMember(tripId);
+        allow list: if isValidId(tripId) && isTripMember(tripId);
+        allow create, update: if isValidId(tripId) && isValidId(settlementId) &&
+          isTripMember(tripId) &&
+          isValidSettlement(incoming()) &&
+          incoming().updatedBy == request.auth.uid &&
+          incoming().updatedAt == request.time;
+        allow delete: if false;
+      }
+
+      match /activity/{activityId} {
+        allow get: if isValidId(tripId) && isValidId(activityId) && isTripMember(tripId);
+        allow list: if isValidId(tripId) && isTripMember(tripId);
+        allow create: if isValidId(tripId) && isValidId(activityId) &&
+          isTripMember(tripId) &&
+          isValidActivity(incoming()) &&
+          incoming().actorUid == request.auth.uid &&
+          incoming().createdAt == request.time;
+        allow update, delete: if false;
+      }
+    }
+  }
+}
